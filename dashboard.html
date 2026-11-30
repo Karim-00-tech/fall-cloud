@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>متابعة السقوط</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --paper:#edf1f4; --panel:#ffffff; --ink:#0f2230; --mut:#5a6d7d; --line:#d5dde4;
+  --ok:#1e7f4f; --warn:#b86e00; --bad:#c0262d; --off:#6b7a87;
+  --hr:#2563a8; --sp:#0f8b8d; --pr:#6c4bb5;
+  --band-ok:#e3f2ea; --band-warn:#fbefd9; --band-bad:#fbe3e4; --band-off:#e6eaee;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0a141d; --panel:#101e2a; --ink:#e7eef3; --mut:#93a4b3; --line:#223445;
+  --ok:#3dbf82; --warn:#e0a030; --bad:#ff6b6b; --off:#8d9ba7;
+  --hr:#6aa6e8; --sp:#4fc7c9; --pr:#a98de8;
+  --band-ok:#10281d; --band-warn:#2d2410; --band-bad:#341518; --band-off:#16232e;
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font:15px/1.6 "IBM Plex Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--hr);outline-offset:2px}
+main{max-width:1100px;margin:0 auto;padding:16px 16px 40px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 14px}
+.top h1{font-size:17px;font-weight:600;margin:0}
+.conn{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--off)}
+.conn.on .dot{background:var(--ok)}
+
+/* ===== الشريط الرئيسي: حالة الشخص + احتمالية السقوط ===== */
+.band{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:center;padding:22px 24px;
+  border-radius:16px;border:1px solid var(--line);background:var(--band-off);transition:background .4s,border-color .4s}
+.band[data-s=ok]{background:var(--band-ok)}
+.band[data-s=warn]{background:var(--band-warn)}
+.band[data-s=bad]{background:var(--band-bad)}
+.band[data-s=ok]{border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
+.band[data-s=warn]{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.band[data-s=bad]{border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
+.state{display:flex;gap:16px;align-items:center}
+.ico{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--off);color:#fff}
+.band[data-s=ok] .ico{background:var(--ok)} .band[data-s=warn] .ico{background:var(--warn)} .band[data-s=bad] .ico{background:var(--bad)}
+.band[data-s=warn] .ico,.band[data-s=bad] .ico{animation:pulse 1.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--ring)}70%{box-shadow:0 0 0 14px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.band[data-s=warn]{--ring:color-mix(in srgb,var(--warn) 50%,transparent)}
+.band[data-s=bad]{--ring:color-mix(in srgb,var(--bad) 55%,transparent)}
+.ico svg{width:30px;height:30px}
+.state h2{margin:0;font-size:40px;line-height:1.15;font-weight:700;letter-spacing:0}
+.band[data-s=ok] h2{color:var(--ok)} .band[data-s=warn] h2{color:var(--warn)} .band[data-s=bad] h2{color:var(--bad)} .band[data-s=off] h2{color:var(--off)}
+.state p{margin:4px 0 0;color:var(--mut);max-width:34ch}
+.ack{margin-top:10px;padding:8px 16px;border-radius:10px;border:1px solid var(--bad);background:var(--bad);color:#fff;font-weight:600;cursor:pointer}
+.ack[hidden]{display:none}
+
+.gauge .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.gauge .lab{color:var(--mut);font-size:13px}
+.gauge .num{font-size:30px;font-weight:600}
+.track{position:relative;height:14px;border-radius:7px;background:color-mix(in srgb,var(--ink) 12%,transparent);margin:10px 0 6px}
+.fill{position:absolute;inset-block:0;inset-inline-start:0;border-radius:7px;background:var(--ok);width:0;transition:width .5s,background .4s}
+.tick{position:absolute;inset-block:-6px;width:2px;background:var(--ink);inset-inline-start:75%}
+.tick span{position:absolute;top:22px;inset-inline-start:50%;transform:translateX(50%);white-space:nowrap;font-size:12px;color:var(--mut)}
+.gauge .meta{margin-top:26px;display:flex;justify-content:space-between;gap:12px;color:var(--mut);font-size:13px}
+
+/* ===== اللوحات ===== */
+.cols{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-top:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.panel h3{margin:0 0 10px;font-size:15px;font-weight:600}
+.panel h3 small{font-weight:400;color:var(--mut);margin-inline-start:6px}
+.trend{display:grid;grid-template-columns:132px 1fr;gap:14px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.trend:first-of-type{border-top:0}
+.val b{display:block;font-size:38px;line-height:1.1;font-weight:600}
+.val span{color:var(--mut);font-size:13px}
+.val em{display:block;font-style:normal;color:var(--mut);font-size:12px;margin-top:2px}
+.val.stale em{color:var(--warn)}
+.chart{position:relative;min-width:0}
+.chart svg{display:block;width:100%;height:104px;touch-action:pan-y}
+.read{position:absolute;inset-block-start:-2px;inset-inline-end:6px;font-size:12px;color:var(--mut);pointer-events:none;background:var(--panel);padding:0 4px}
+#map{height:268px;border-radius:10px;border:1px solid var(--line);background:var(--band-off)}
+.loc{margin-top:10px;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.loc a{color:var(--hr);font-weight:600}
+.nomap{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mut);z-index:500;pointer-events:none}
+.mapwrap{position:relative}
+
+.stats{display:grid;grid-template-columns:repeat(5,1fr);margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.stat{padding:14px 18px;border-inline-start:1px solid var(--line)}
+.stat:first-child{border-inline-start:0}
+.stat b{display:block;font-size:28px;font-weight:600;line-height:1.2}
+.stat span{color:var(--mut);font-size:13px}
+.stat.hot b{color:var(--bad)}
+
+.hist{margin-top:16px}
+.hist ul{list-style:none;margin:0;padding:0;max-height:360px;overflow:auto}
+.hist li{display:grid;grid-template-columns:96px 150px 1fr;gap:12px;align-items:baseline;padding:9px 12px;border-top:1px solid var(--line);
+  border-inline-start:4px solid var(--c,var(--off))}
+.hist li:first-child{border-top:0}
+.t{color:var(--mut);font-size:13px}
+.k{font-weight:600;color:var(--c,var(--ink))}
+.d{color:var(--mut);font-size:14px}
+.d a{color:var(--hr)}
+.hist li.empty{display:block;border-inline-start:0;padding:18px 4px;color:var(--mut)}
+
+/* ===== شاشة المفتاح ===== */
+#gate{position:fixed;inset:0;display:none;place-items:center;background:var(--paper);z-index:1000;padding:20px}
+#gate.show{display:grid}
+#gate form{width:min(380px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+#gate h2{margin:0 0 6px;font-size:19px}
+#gate p{margin:0 0 14px;color:var(--mut)}
+#gate input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--paper);direction:ltr;text-align:left}
+#gate button{margin-top:12px;width:100%;padding:10px;border-radius:10px;border:0;background:var(--hr);color:#fff;font-weight:600;cursor:pointer}
+#gate .err{color:var(--bad);margin-top:8px;min-height:1.4em;font-size:13px}
+
+@media (max-width:860px){
+  .band{grid-template-columns:1fr;gap:18px;padding:18px}
+  .state h2{font-size:32px}
+  .cols{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .stat{border-inline-start:0;border-top:1px solid var(--line)}
+  .stat:nth-child(-n+2){border-top:0}
+  .stat:nth-child(even){border-inline-start:1px solid var(--line)}
+  .hist li{grid-template-columns:1fr;gap:2px}
+  .trend{grid-template-columns:118px 1fr}
+  .val b{font-size:30px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>متابعة السقوط والمؤشرات الحيوية</h1>
+    <div class="conn" id="conn"><span class="dot"></span><span id="connTx">جارٍ الاتصال</span></div>
+  </div>
+
+  <section class="band" id="band" data-s="off" aria-live="polite">
+    <div class="state">
+      <div class="ico" id="ico"></div>
+      <div>
+        <h2 id="title">جارٍ الاتصال</h2>
+        <p id="sub">بنجيب آخر حالة من السيرفر.</p>
+        <button class="ack" id="ack" hidden>تم الاطمئنان</button>
+      </div>
+    </div>
+    <div class="gauge">
+      <div class="row"><span class="lab">احتمالية السقوط من الموديل</span><span class="num" id="pnum">—</span></div>
+      <div class="track"><div class="fill" id="pfill"></div><div class="tick"><span>حد الإنذار 75%</span></div></div>
+      <div class="meta"><span id="lastRead">آخر قراءة: —</span><span id="devTx"></span></div>
+    </div>
+  </section>
+
+  <div class="cols">
+    <section class="panel">
+      <h3>الاتجاهات <small>آخر 20 دقيقة</small></h3>
+      <div class="trend"><div class="val" id="vHr"><b>—</b><span>نبض القلب (ن/د)</span><em></em></div><div class="chart" id="cHr"></div></div>
+      <div class="trend"><div class="val" id="vSp"><b>—</b><span>الأكسجين SpO2 (%)</span><em></em></div><div class="chart" id="cSp"></div></div>
+      <div class="trend"><div class="val" id="vPr"><b>—</b><span>احتمالية السقوط (%)</span><em></em></div><div class="chart" id="cPr"></div></div>
+    </section>
+    <section class="panel">
+      <h3>آخر موقع</h3>
+      <div class="mapwrap"><div id="map"></div><div class="nomap" id="nomap">لا يوجد موقع بعد. الـ GPS يحتاج مكانًا مفتوحًا لالتقاط الإشارة، وقد يأخذ بضع دقائق.</div></div>
+      <div class="loc"><span id="locTx">—</span><a id="locLink" href="#" target="_blank" rel="noopener" hidden>فتح في خرائط جوجل</a></div>
+    </section>
+  </div>
+
+  <section class="stats" id="stats">
+    <div class="stat" id="sFall"><b>—</b><span>سقوط اليوم</span></div>
+    <div class="stat"><b id="sSusp">—</b><span>اشتباه اليوم</span></div>
+    <div class="stat"><b id="sCanc">—</b><span>إنذارات ألغاها المستخدم</span></div>
+    <div class="stat"><b id="sHr">—</b><span>متوسط النبض (آخر ساعة)</span></div>
+    <div class="stat"><b id="sSp">—</b><span>أقل أكسجين (آخر ساعة)</span></div>
+  </section>
+
+  <section class="panel hist">
+    <h3>سجل الأحداث</h3>
+    <ul id="hist"></ul>
+  </section>
+</main>
+
+<div id="gate">
+  <form id="gateForm">
+    <h2>دخول اللوحة</h2>
+    <p>اكتب مفتاح الدخول (API_KEY) المضبوط على السيرفر.</p>
+    <input id="keyIn" type="password" autocomplete="off" aria-label="مفتاح الدخول" required>
+    <button type="submit">فتح اللوحة</button>
+    <div class="err" id="gateErr"></div>
+  </form>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(){ try { return localStorage.getItem('fd_key') || ''; } catch (e) { return ''; } },
+  set(v){ try { localStorage.setItem('fd_key', v); } catch (e) {} },
+  del(){ try { localStorage.removeItem('fd_key'); } catch (e) {} }
+};
+let KEY = new URLSearchParams(location.search).get('key') || store.get();
+if (new URLSearchParams(location.search).get('key')) { store.set(KEY); history.replaceState(null, '', location.pathname); }
+
+const ICONS = {
+  ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  warn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v6.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg>',
+  bad:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5v9"/><circle cx="12" cy="18" r=".7" fill="currentColor"/></svg>',
+  off:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M8.5 14.5a5 5 0 0 1 3.5-1.5M5 11a9 9 0 0 1 4-2.2M12 18.3h.01"/></svg>'
+};
+const TYPES = {
+  FALL:{n:'تم رصد سقوط', c:'var(--bad)'}, SUSP:{n:'اشتباه سقوط', c:'var(--warn)'},
+  CANC:{n:'أُلغي بواسطة المستخدم', c:'var(--ok)'}, SPO2:{n:'انخفاض الأكسجين', c:'var(--warn)'},
+  HR:{n:'نبض غير طبيعي', c:'var(--warn)'}
+};
+const FIX = {1:'GPS مباشر', 2:'موقع تجريبي', 3:'آخر موقع معروف'};
+const tf = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Cairo', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
+const df = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit'});
+const clock = t => tf.format(new Date(t*1000));
+const when = (t, now) => (df.format(new Date(t*1000)) === df.format(new Date(now*1000))) ? clock(t) : df.format(new Date(t*1000)) + ' ' + clock(t);
+function ago(s){
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return 'منذ ' + s + ' ث';
+  if (s < 3600) return 'منذ ' + Math.floor(s/60) + ' د';
+  return 'منذ ' + Math.floor(s/3600) + ' س';
+}
+
+/* ---------- رسم بياني خفيف (SVG) ---------- */
+function drawChart(host, pts, o, now, win){
+  const W = Math.max(host.clientWidth, 200), H = 104, pl = 32, pr = 8, pt = 8, pb = 18;
+  const t0 = now - win, x = t => pl + (t - t0) / win * (W - pl - pr);
+  const y = v => pt + (1 - (Math.min(o.max, Math.max(o.min, v)) - o.min) / (o.max - o.min)) * (H - pt - pb);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + o.label + '" style="direction:ltr">';
+  o.ticks.forEach(v => {
+    s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width="1"/>' +
+         '<text x="' + (pl - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="var(--mut)">' + v + '</text>';
+  });
+  if (o.thr != null) s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(o.thr) + '" y2="' + y(o.thr) + '" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="4 4"/>';
+  const segs = []; let cur = [];
+  pts.forEach(p => {
+    if (cur.length && p.t - cur[cur.length-1].t > 35) { segs.push(cur); cur = []; }
+    cur.push(p);
+  });
+  if (cur.length) segs.push(cur);
+  segs.forEach(sg => {
+    const d = sg.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1)).join('');
+    if (sg.length > 1) s += '<path d="' + d + 'L' + x(sg[sg.length-1].t).toFixed(1) + ' ' + (H-pb) + 'L' + x(sg[0].t).toFixed(1) + ' ' + (H-pb) + 'Z" fill="' + o.color + '" opacity=".12"/>';
+    s += '<path d="' + d + '" fill="none" stroke="' + o.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  });
+  if (pts.length) { const p = pts[pts.length-1]; s += '<circle cx="' + x(p.t) + '" cy="' + y(p.v) + '" r="3.5" fill="' + o.color + '"/>'; }
+  s += '<text x="' + pl + '" y="' + (H - 3) + '" font-size="11" fill="var(--mut)">' + clock(t0) + '</text>' +
+       '<text x="' + (W - pr) + '" y="' + (H - 3) + '" text-anchor="end" font-size="11" fill="var(--mut)">الآن</text>';
+  if (!pts.length) s += '<text x="' + (W/2) + '" y="' + (H/2) + '" text-anchor="middle" font-size="13" fill="var(--mut)">لا توجد قياسات بعد</text>';
+  s += '<line id="hv" y1="' + pt + '" y2="' + (H-pb) + '" stroke="var(--mut)" stroke-width="1" style="display:none"/>';
+  s += '<rect x="' + pl + '" y="0" width="' + (W-pl-pr) + '" height="' + H + '" fill="transparent"/></svg><span class="read"></span>';
+  host.innerHTML = s;
+  const svg = host.querySelector('svg'), rd = host.querySelector('.read'), hv = svg.querySelector('#hv');
+  const move = ev => {
+    if (!pts.length) return;
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+    let best = pts[0], bd = 1e9;
+    pts.forEach(p => { const dd = Math.abs(x(p.t) - px); if (dd < bd) { bd = dd; best = p; } });
+    hv.setAttribute('x1', x(best.t)); hv.setAttribute('x2', x(best.t)); hv.style.display = '';
+    rd.textContent = clock(best.t) + '  ' + o.fmt(best.v);
+  };
+  svg.addEventListener('pointermove', move);
+  svg.addEventListener('pointerleave', () => { hv.style.display = 'none'; rd.textContent = ''; });
+}
+
+/* ---------- الخريطة ---------- */
+let map = null, marker = null, mapCentered = false;
+function initMap(){
+  if (map || typeof L === 'undefined') return;
+  try {
+    map = L.map('map', {zoomControl:true}).setView([30.0444, 31.2357], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
+  } catch (e) { map = null; }
+}
+function showLoc(loc, now){
+  initMap();
+  $('nomap').style.display = loc ? 'none' : 'grid';
+  if (!loc) { $('locTx').textContent = '—'; $('locLink').hidden = true; return; }
+  $('locTx').textContent = FIX[loc.fix] + ' · ' + ago(now - loc.ts) + ' · ' + loc.lat.toFixed(5) + ', ' + loc.lon.toFixed(5);
+  $('locLink').href = 'https://maps.google.com/?q=' + loc.lat + ',' + loc.lon; $('locLink').hidden = false;
+  if (map) {
+    const p = [loc.lat, loc.lon];
+    if (!marker) marker = L.marker(p).addTo(map); else marker.setLatLng(p);
+    if (!mapCentered) { map.setView(p, 16); mapCentered = true; }
+  }
+}
+
+/* ---------- الواجهة ---------- */
+function setBand(s, title, sub){
+  const b = $('band');
+  b.dataset.s = s; $('ico').innerHTML = ICONS[s]; $('title').textContent = title; $('sub').textContent = sub;
+}
+function setConn(on, tx){ $('conn').className = 'conn' + (on ? ' on' : ''); $('connTx').textContent = tx; }
+function setVital(id, v, ts, now, digits){
+  const el = $(id), b = el.querySelector('b'), em = el.querySelector('em');
+  if (v == null) { b.textContent = '—'; em.textContent = 'لا توجد قراءة بعد'; el.classList.remove('stale'); return; }
+  b.textContent = digits ? (+v).toFixed(digits) : Math.round(v);
+  const age = now - ts; em.textContent = clock(ts) + ' · ' + ago(age);
+  el.classList.toggle('stale', age > 60);
+}
+const OH = {label:'نبض القلب', color:'var(--hr)', min:40, max:160, ticks:[60,100,140], fmt:v => Math.round(v) + ' ن/د'};
+const OS = {label:'الأكسجين', color:'var(--sp)', min:80, max:100, ticks:[85,90,95,100], fmt:v => Math.round(v) + '%'};
+const OP = {label:'احتمالية السقوط', color:'var(--pr)', min:0, max:100, ticks:[0,50,100], thr:75, fmt:v => Math.round(v) + '%'};
+let sig = '';
+
+function render(d){
+  const now = d.now, st = d.state.name, v = d.vitals;
+  const off = d.online ? 0 : (d.last_seen ? now - d.last_seen : null);
+  /* الحالة */
+  if (st === 'fall') setBand('bad', 'تم رصد سقوط', 'تم إرسال التنبيه إلى العائلة عبر تيليجرام ' + ago(now - d.state.since) + '.');
+  else if (st === 'suspected') {
+    const rem = Math.max(0, 20 - (now - d.state.since));
+    setBand('warn', 'اشتباه سقوط', 'الجهاز ينتظر إلغاء المستخدم. لو ما اتلغاش، التنبيه يُرسل خلال ' + Math.ceil(rem) + ' ثانية.');
+  } else if (!d.online) setBand('off', 'الجهاز غير متصل', d.last_seen ? 'آخر اتصال ' + ago(off) + '.' : 'لم يصل أي قياس منه بعد.');
+  else if (d.state.since && now - d.state.since < 60) setBand('ok', 'طبيعي', 'المستخدم ألغى الإنذار السابق.');
+  else setBand('ok', 'طبيعي', 'لا توجد حركات مريبة.');
+  $('ack').hidden = st !== 'fall';
+  setConn(d.online, d.online ? 'الجهاز متصل' : 'الجهاز غير متصل');
+  $('devTx').textContent = d.online ? 'الجهاز متصل' : 'الجهاز غير متصل';
+
+  /* احتمالية السقوط */
+  const p = v.prob ? v.prob.v : null;
+  $('pnum').textContent = p == null ? '—' : Math.round(p * 100) + '%';
+  const f = $('pfill'); f.style.width = (p == null ? 0 : p * 100) + '%';
+  f.style.background = (p == null || (!d.online && st === 'normal')) ? 'var(--off)' : (p >= d.threshold ? 'var(--bad)' : (p >= 0.5 ? 'var(--warn)' : 'var(--ok)'));
+  const latest = Math.max(...['hr','spo2','prob'].map(k => v[k] ? v[k].ts : 0), 0);
+  $('lastRead').textContent = latest ? 'آخر قراءة: ' + clock(latest) + ' (' + ago(now - latest) + ')' : 'آخر قراءة: —';
+
+  /* القيم */
+  setVital('vHr', v.hr ? v.hr.v : null, v.hr && v.hr.ts, now);
+  setVital('vSp', v.spo2 ? v.spo2.v : null, v.spo2 && v.spo2.ts, now);
+  setVital('vPr', p == null ? null : p * 100, v.prob && v.prob.ts, now);
+
+  /* الرسوم (بتتعاد رسمها بس لو البيانات أو العرض اتغيّر) */
+  const s2 = d.series.length + ':' + (d.series.length ? d.series[d.series.length-1].ts : 0) + ':' + $('cHr').clientWidth;
+  if (s2 !== sig) {
+    sig = s2;
+    const mk = k => d.series.filter(r => r[k] != null).map(r => ({t:r.ts, v:k === 'prob' ? r[k] * 100 : r[k]}));
+    drawChart($('cHr'), mk('hr'), OH, now, d.chart_window);
+    drawChart($('cSp'), mk('spo2'), OS, now, d.chart_window);
+    drawChart($('cPr'), mk('prob'), OP, now, d.chart_window);
+  }
+
+  showLoc(d.loc, now);
+
+  /* إحصائيات */
+  const S = d.stats, n = x => x == null ? '—' : x;
+  $('sFall').querySelector('b').textContent = S.falls; $('sFall').classList.toggle('hot', S.falls > 0);
+  $('sSusp').textContent = S.suspected; $('sCanc').textContent = S.cancelled;
+  $('sHr').textContent = n(S.avg_hr); $('sSp').textContent = S.min_spo2 == null ? '—' : S.min_spo2 + '%';
+
+  /* السجل */
+  const ul = $('hist'); ul.innerHTML = '';
+  if (!d.history.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'لا توجد أحداث بعد. هتظهر هنا لما الجهاز يشك في سقوط أو يرصد قراءة غير طبيعية.'; ul.append(li); }
+  d.history.forEach(e => {
+    const T = TYPES[e.type] || {n:e.type, c:'var(--off)'};
+    const li = document.createElement('li'); li.style.setProperty('--c', T.c);
+    const t = document.createElement('span'); t.className = 't'; t.textContent = when(e.ts, now);
+    const k = document.createElement('span'); k.className = 'k'; k.textContent = T.n;
+    const dd = document.createElement('span'); dd.className = 'd';
+    let txt = [];
+    if (e.type === 'FALL' || e.type === 'SUSP') txt.push('احتمالية ' + Math.round(e.prob * 100) + '%');
+    if (e.hr > 0) txt.push('نبض ' + Math.round(e.hr));
+    if (e.spo2 > 0) txt.push('أكسجين ' + Math.round(e.spo2) + '%');
+    dd.textContent = txt.join(' · ');
+    if (e.fix > 0) { const a = document.createElement('a'); a.href = 'https://maps.google.com/?q=' + e.lat + ',' + e.lon; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'الموقع'; dd.append(txt.length ? ' · ' : '', a); }
+    li.append(t, k, dd); ul.append(li);
+  });
+}
+
+function gate(show, msg){
+  $('gate').classList.toggle('show', show);
+  $('gateErr').textContent = msg || '';
+  if (show) $('keyIn').focus();
+}
+$('gateForm').addEventListener('submit', ev => { ev.preventDefault(); KEY = $('keyIn').value.trim(); store.set(KEY); gate(false); tick(); });
+$('ack').addEventListener('click', async () => {
+  $('ack').disabled = true;
+  try { await fetch('/api/ack?key=' + encodeURIComponent(KEY), {method:'POST'}); } catch (e) {}
+  $('ack').disabled = false; tick();
+});
+
+let failed = 0;
+async function tick(){
+  if (!KEY) { gate(true); return; }
+  try {
+    const r = await fetch('/api/events?key=' + encodeURIComponent(KEY), {cache:'no-store'});
+    if (r.status === 401) { store.del(); KEY = ''; gate(true, 'المفتاح غير صحيح. جرّب مرة تانية.'); return; }
+    if (!r.ok) throw new Error(r.status);
+    failed = 0; render(await r.json());
+  } catch (e) {
+    failed++;
+    setBand('off', 'تعذّر الاتصال بالسيرفر', failed > 2 ? 'السيرفر المجاني بيصحى من النوم، وممكن ياخد دقيقة. هنعيد المحاولة تلقائيًا.' : 'بنعيد المحاولة.');
+    setConn(false, 'غير متصل بالسيرفر');
+  }
+}
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>
