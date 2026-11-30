@@ -43,8 +43,8 @@ OFFLINE_S = 30            # الجهاز يعتبر غير متصل لو آخر 
 DEDUP_S = 30              # نفس التنبيه خلال 30 ثانية = إعادة إرسال، ما يتبعتش تليجرام تاني
 SERIES_MAX = 360          # آخر ساعة من القياسات (قياس كل 10 ثواني)
 CHART_WINDOW_S = 20 * 60
-FIX_TEXT = {0: "غير متاح (مفيش GPS fix)", 1: "GPS مباشر", 2: "موقع تجريبي (Demo)",
-            3: "آخر موقع معروف (قديم)"}
+FIX_TEXT = {0: "Unavailable (no GPS fix)", 1: "Live GPS", 2: "Test location (Demo)",
+            3: "Last known location (outdated)"}
 
 app = Flask(__name__)
 LOCK = threading.Lock()
@@ -103,18 +103,18 @@ def _fmt_time(ts):
 
 def build_message(ev):
     t = ev["type"]
-    head = {"FALL": "🚨 تنبيه سقوط", "SPO2": "⚠️ تحذير: انخفاض الأكسجين",
-            "HR": "⚠️ تحذير: نبض غير طبيعي"}.get(t, "ℹ️ رسالة")
-    lines = [head, f"الوقت: {_fmt_time(ev['ts'])}"]
+    head = {"FALL": "🚨 Fall Alert", "SPO2": "⚠️ Warning: Low Oxygen",
+            "HR": "⚠️ Warning: Abnormal Heart Rate"}.get(t, "ℹ️ Message")
+    lines = [head, f"Time: {_fmt_time(ev['ts'])}"]
     if t == "FALL":
-        lines.append(f"احتمالية السقوط: {ev['prob'] * 100:.0f}%")
-    lines.append(f"نبض القلب: {ev['hr']:.0f} ن/د  |  الأكسجين: {ev['spo2']:.0f}%")
+        lines.append(f"Fall probability: {ev['prob'] * 100:.0f}%")
+    lines.append(f"Heart rate: {ev['hr']:.0f} bpm  |  SpO2: {ev['spo2']:.0f}%")
     if ev["fix"] in (1, 2, 3):
-        lines.append(f"الموقع: {FIX_TEXT[ev['fix']]}")
+        lines.append(f"Location: {FIX_TEXT[ev['fix']]}")
         lines.append(f"https://maps.google.com/?q={ev['lat']:.6f},{ev['lon']:.6f}")
     else:
-        lines.append("الموقع: " + FIX_TEXT.get(ev["fix"], "غير متاح"))
-    lines.append("— رسالة آلية من جهاز تجريبي، يرجى التحقق من حالة الشخص.")
+        lines.append("Location: " + FIX_TEXT.get(ev["fix"], "Unavailable"))
+    lines.append("— Automated message from a prototype device. Please check on the person.")
     return "\n".join(lines)
 
 
@@ -285,7 +285,7 @@ def api_ack():
 def test_telegram():
     if not _authorized(request.args.get("key")):
         return "unauthorized", 401
-    ok, detail = send_telegram("✅ اختبار: السيرفر قادر يبعت رسائل تليجرام.")
+    ok, detail = send_telegram("✅ Test: the server can send Telegram messages.")
     return jsonify({"ok": ok, "detail": detail}), (200 if ok else 502)
 
 
